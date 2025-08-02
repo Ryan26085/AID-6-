@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AID Injury Model - External Image</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 16px; }
+    #status { font-weight: bold; margin-bottom: 8px; }
+    #prediction { margin-top: 10px; font-size: 1.4em; color: green; }
+    #all { margin-top: 8px; }
+    .label { margin: 2px 0; }
+    img { max-width: 100%; border: 1px solid #ccc; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <h2>Injury Detection (AID)</h2>
+  <div id="status">Loading model...</div>
+  <div>
+    <div>Input Image:</div>
+    <img id="input-img" src="" alt="Picked image will appear" />
+  </div>
+  <div id="prediction">Best: --</div>
+  <div id="all"></div>
+
+  <script>
+    const MODEL_FOLDER = "./my_model/";
+    let model, maxPredictions;
+
+    async function init() {
+      try {
+        const modelURL = MODEL_FOLDER + "model.json";
+        const metadataURL = MODEL_FOLDER + "metadata.json";
+        model = await tmImage.load(modelURL, metadataURL);
+        maxPredictions = model.getTotalClasses();
+        document.getElementById("status").innerText = "Model loaded. Awaiting image from app.";
+
+        const allEl = document.getElementById("all");
+        allEl.innerHTML = "";
+        for (let i = 0; i < maxPredictions; i++) {
+          const div = document.createElement("div");
+          div.className = "label";
+          allEl.appendChild(div);
+        }
+      } catch (e) {
+        document.getElementById("status").innerText = "Error loading model: " + e.message;
+        console.error("Model load error:", e);
+      }
+    }
+
+    async function classifyExternalImage(path) {
+      if (!model) return;
+      try {
+        document.getElementById("status").innerText = "Loading image...";
+        const imgEl = document.getElementById("input-img");
+        imgEl.src = path;
+
+        await new Promise((res, rej) => {
+          imgEl.onload = res;
+          imgEl.onerror = () => {
+            document.getElementById("status").innerText = "Image load error: cannot load '" + path + "'";
+            rej(new Error("Image load failed"));
+          };
+        });
+
+        // draw onto offscreen canvas
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = imgEl.naturalWidth;
+        tempCanvas.height = imgEl.naturalHeight;
+        const ctx = tempCanvas.getContext("2d");
+        ctx.drawImage(imgEl, 0, 0, tempCanvas.width, tempCanvas.height);
+
+        document.getElementById("status").innerText = "Classifying image...";
+        const prediction = await model.predict(tempCanvas);
+        let best = prediction[0];
+        for (let p of prediction) {
+          if (p.probability > best.probability) best = p;
+        }
+
+        const bestText = "Best: " + best.className + " – " + (best.probability * 100).toFixed(1) + "%";
+        document.getElementById("prediction").innerText = bestText;
+
+        for (let i = 0; i < maxPredictions; i++) {
+          const classPrediction =
+            prediction[i].className + ": " + (prediction[i].probability * 100).toFixed(1) + "%";
+          document.getElementById("all").childNodes[i].innerText = classPrediction;
+        }
+
+        document.getElementById("status").innerText = "Done.";
+
+        if (window.AppInventor && window.AppInventor.setWebViewString) {
+          window.AppInventor.setWebViewString(bestText);
+        }
+      } catch (err) {
+        console.error("Classification pipeline error:", err);
+        if (!document.getElementById("status").innerText.startsWith("Image load error")) {
+          document.getElementById("status").innerText = "Model/prediction error: " + err.message;
+        }
+      }
+    }
+
+    // expose for external call
+    window.classifyExternalImage = classifyExternalImage;
+
+    init();
+  </script>
+</body>
+</html>
